@@ -1,4 +1,10 @@
-import { Track, TrackType, Clip } from "@reel-composer/shared-types";
+import {
+  Track,
+  TrackType,
+  Clip,
+  TimePosition,
+} from "@reel-composer/shared-types";
+import { addClip, removeClip, moveClip } from "./clip";
 
 /**
  * Creates a new track
@@ -19,6 +25,55 @@ export function createTrack(options: {
     locked: false,
     clips: [],
     volume: options.volume ?? 1,
+  };
+}
+
+/**
+ * Adds a clip to a track
+ * @pure Returns new track with clip added
+ */
+export function addClipToTrack(track: Track, clip: Clip): Track {
+  if (track.locked) {
+    throw new Error(`Track ${track.id} is locked`);
+  }
+
+  return {
+    ...track,
+    clips: addClip(track.clips, clip),
+  };
+}
+
+/**
+ * Removes a clip from a track
+ * @pure Returns new track with clip removed
+ */
+export function removeClipFromTrack(track: Track, clipId: string): Track {
+  if (track.locked) {
+    throw new Error(`Track ${track.id} is locked`);
+  }
+
+  return {
+    ...track,
+    clips: removeClip(track.clips, clipId),
+  };
+}
+
+/**
+ * Moves a clip within a track
+ * @pure Returns new track with clip moved
+ */
+export function moveClipInTrack(
+  track: Track,
+  clipId: string,
+  newStartTime: TimePosition
+): Track {
+  if (track.locked) {
+    throw new Error(`Track ${track.id} is locked`);
+  }
+
+  return {
+    ...track,
+    clips: moveClip(track.clips, clipId, newStartTime),
   };
 }
 

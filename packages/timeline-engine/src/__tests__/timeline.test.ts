@@ -3,8 +3,14 @@ import {
   createTimeline,
   updateTimeline,
   extendTimelineDuration,
+  addClipToTimeline,
+  removeClipFromTimeline,
+  moveClipInTimeline,
   createTrack,
   addTrack,
+  addClipToTrack,
+  removeClipFromTrack,
+  moveClipInTrack,
   removeTrack,
   moveTrack,
   updateTrack,
@@ -707,5 +713,160 @@ describe("Integration Tests", () => {
     // Verify final array has changes
     expect(clips3[0].startTime).toBe(6000);
     expect(clips3[0].duration).toBe(9000);
+  });
+});
+
+describe("Track-Level Clip Operations", () => {
+  const assetId = "asset-1";
+
+  it("adds a clip to a track", () => {
+    const track = createTrack({ type: "video", index: 0 });
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    const updated = addClipToTrack(track, clip);
+
+    expect(updated.id).toBe(track.id);
+    expect(updated.clips).toHaveLength(1);
+    expect(updated.clips[0].id).toBe(clip.id);
+  });
+
+  it("removes a clip from a track", () => {
+    const track = createTrack({ type: "video", index: 0 });
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    let updated = addClipToTrack(track, clip);
+    updated = removeClipFromTrack(updated, clip.id);
+
+    expect(updated.clips).toHaveLength(0);
+  });
+
+  it("moves a clip within a track", () => {
+    const track = createTrack({ type: "video", index: 0 });
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    let updated = addClipToTrack(track, clip);
+    updated = moveClipInTrack(updated, clip.id, createTimePosition(10000));
+
+    expect(updated.clips[0].startTime).toBe(10000);
+  });
+
+  it("throws when modifying a locked track", () => {
+    const track = createTrack({ type: "video", index: 0 });
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    const lockedTrack = { ...track, locked: true };
+
+    expect(() => addClipToTrack(lockedTrack, clip)).toThrow();
+    expect(() => removeClipFromTrack(lockedTrack, "any-id")).toThrow();
+    expect(() =>
+      moveClipInTrack(lockedTrack, "any-id", createTimePosition(1000))
+    ).toThrow();
+  });
+});
+
+describe("Timeline-Level Clip Operations", () => {
+  const assetId = "asset-1";
+
+  function createTestTimeline(): Timeline {
+    const timeline = createTimeline({
+      name: "Test",
+      duration: createDuration(60000),
+    });
+    const track = createTrack({ type: "video", index: 0 });
+    const tracks = addTrack(timeline.tracks, track);
+    return { ...timeline, tracks };
+  }
+
+  it("adds a clip to a timeline track", () => {
+    const timeline = createTestTimeline();
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    const updated = addClipToTimeline(timeline, timeline.tracks[0].id, clip);
+
+    expect(updated.tracks[0].clips).toHaveLength(1);
+    expect(updated.updatedAt).toBeGreaterThan(timeline.updatedAt);
+  });
+
+  it("removes a clip from a timeline track", () => {
+    const timeline = createTestTimeline();
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    let updated = addClipToTimeline(timeline, timeline.tracks[0].id, clip);
+    updated = removeClipFromTimeline(updated, updated.tracks[0].id, clip.id);
+
+    expect(updated.tracks[0].clips).toHaveLength(0);
+  });
+
+  it("moves a clip within a timeline track", () => {
+    const timeline = createTestTimeline();
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    let updated = addClipToTimeline(timeline, timeline.tracks[0].id, clip);
+    updated = moveClipInTimeline(
+      updated,
+      updated.tracks[0].id,
+      clip.id,
+      createTimePosition(10000)
+    );
+
+    expect(updated.tracks[0].clips[0].startTime).toBe(10000);
+  });
+
+  it("throws when track is not found in timeline", () => {
+    const timeline = createTestTimeline();
+    const clip = createClip({
+      type: "video",
+      assetId,
+      startTime: createTimePosition(0),
+      duration: createDuration(5000),
+    });
+
+    expect(() => addClipToTimeline(timeline, "missing-track", clip)).toThrow();
+    expect(() =>
+      removeClipFromTimeline(timeline, "missing-track", "any-id")
+    ).toThrow();
+    expect(() =>
+      moveClipInTimeline(
+        timeline,
+        "missing-track",
+        "any-id",
+        createTimePosition(1000)
+      )
+    ).toThrow();
   });
 });

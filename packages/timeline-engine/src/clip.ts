@@ -49,13 +49,10 @@ export function createClip(options: {
 }
 
 /**
- * Adds a clip to a track
+ * Adds a clip to a clips array
  * @pure Returns new clips array with clip added
  */
-export function addClip(
-  clips: Clip[],
-  clip: Clip
-): Clip[] {
+export function addClip(clips: Clip[], clip: Clip): Clip[] {
   const allClips = [...clips, clip];
   return sortClipsByStartTime(allClips);
 }
@@ -64,10 +61,7 @@ export function addClip(
  * Removes a clip by id
  * @pure Returns new clips array without the clip
  */
-export function removeClip(
-  clips: Clip[],
-  clipId: string
-): Clip[] {
+export function removeClip(clips: Clip[], clipId: string): Clip[] {
   return clips.filter((c) => c.id !== clipId);
 }
 
@@ -90,9 +84,7 @@ export function moveClip(
   }
 
   const updated = clips.map((c) =>
-    c.id === clipId
-      ? { ...c, startTime: newStartTime }
-      : c
+    c.id === clipId ? { ...c, startTime: newStartTime } : c
   );
 
   return sortClipsByStartTime(updated);
