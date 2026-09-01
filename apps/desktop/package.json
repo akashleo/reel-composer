@@ -1,0 +1,31 @@
+{
+  "name": "@reel-composer/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "prebuild": "pnpm --filter @reel-composer/shared-types build && pnpm --filter @reel-composer/timeline-engine build && pnpm --filter @reel-composer/state build",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "pretype-check": "pnpm --filter @reel-composer/shared-types build && pnpm --filter @reel-composer/timeline-engine build && pnpm --filter @reel-composer/state build",
+    "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "@reel-composer/shared-types": "workspace:*",
+    "@reel-composer/state": "workspace:*",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "electron": "^31.0.2",
+    "electron-vite": "^2.3.0",
+    "typescript": "^5.4.5",
+    "vite": "^5.4.6"
+  }
+}

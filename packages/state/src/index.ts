@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import {
+  createJSONStorage,
+  persist,
+  type StateStorage,
+} from "zustand/middleware";
 import {
   Timeline,
   Track,
@@ -163,6 +167,17 @@ const getTracksFromClipMap = (clipMap: Record<string, Clip[]>, tracks: Track[]):
     ...track,
     clips: clipMap[track.id] || [],
   }));
+};
+
+const noopStorage: StateStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
+
+const resolveStorage = (): StateStorage => {
+  const maybeGlobal = globalThis as { localStorage?: StateStorage };
+  return maybeGlobal.localStorage ?? noopStorage;
 };
 
 const timelineStore = create<TimelineState>()(
@@ -429,7 +444,7 @@ const timelineStore = create<TimelineState>()(
     }),
     {
       name: "reel-composer-state",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(resolveStorage),
     }
   )
 );
@@ -541,10 +556,3 @@ export function parseSerializedProject(serialized: string): Timeline | null {
     return null;
   }
 }
-
-export {
-  serializeProject,
-  deserializeProject,
-  saveProjectToFile,
-  loadProjectFromFile,
-} from "./project";
