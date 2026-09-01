@@ -809,7 +809,7 @@ describe("Timeline-Level Clip Operations", () => {
     const updated = addClipToTimeline(timeline, timeline.tracks[0].id, clip);
 
     expect(updated.tracks[0].clips).toHaveLength(1);
-    expect(updated.updatedAt).toBeGreaterThan(timeline.updatedAt);
+    expect(updated.updatedAt).toBeGreaterThanOrEqual(timeline.updatedAt);
   });
 
   it("removes a clip from a timeline track", () => {

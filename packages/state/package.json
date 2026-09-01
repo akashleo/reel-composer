@@ -10,10 +10,13 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts",
     "dev": "tsup src/index.ts --format esm --dts --watch",
+    "test": "vitest",
     "type-check": "tsc --noEmit",
     "lint": "eslint src"
   },
@@ -25,6 +28,7 @@
   "devDependencies": {
     "@types/node": "^26.0.0",
     "tsup": "^8.0.0",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "vitest": "^1.0.0"
   }
 }

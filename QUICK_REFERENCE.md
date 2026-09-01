@@ -189,6 +189,29 @@ const project = {
 };
 ```
 
+## Project Persistence
+
+```typescript
+import {
+  serializeProject,
+  deserializeProject,
+  saveProjectToFile,
+  loadProjectFromFile,
+} from '@reel-composer/state';
+
+// Serialize to JSON string
+const json = serializeProject(project);
+
+// Deserialize and validate from JSON string
+const restored = deserializeProject(json);
+
+// Save to file (Node.js)
+await saveProjectToFile(project, './project.json');
+
+// Load from file (Node.js)
+const loaded = await loadProjectFromFile('./project.json');
+```
+
 ## Type Helpers
 
 ```typescript

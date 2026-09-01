@@ -42,6 +42,86 @@ interface TimelineState {
   selectedClipId: string | null;
   undoStack: TimelineState[];
   redoStack: TimelineState[];
+
+  // Timeline actions
+  createProject: (name: string) => void;
+  setTimeline: (updates: Partial<Timeline>) => void;
+  updateTimelineProperty: <K extends keyof Timeline>(
+    key: K,
+    value: Timeline[K]
+  ) => void;
+  extendTimeline: (newDuration: Duration) => void;
+
+  // Track actions
+  createTrack: (trackOptions: {
+    type: "video" | "audio" | "overlay" | "text";
+    name?: string;
+    index: number;
+    volume?: number;
+  }) => void;
+  removeTrack: (trackId: string) => void;
+  moveTrack: (trackId: string, newIndex: number) => void;
+  updateTrack: (trackId: string, updates: Partial<Track>) => void;
+  toggleTrackVisibility: (trackId: string) => void;
+  toggleTrackLock: (trackId: string) => void;
+  setTrackVolume: (trackId: string, volume: number) => void;
+
+  // Clip actions
+  createClip: (clipOptions: {
+    type: "video" | "image" | "audio" | "text" | "graphic";
+    assetId: string;
+    startTime: TimePosition;
+    duration: Duration;
+    offset?: TimePosition;
+    transform?: Partial<{
+      scaleX: number;
+      scaleY: number;
+      rotation: number;
+      translateX: number;
+      translateY: number;
+      opacity: number;
+    }>;
+    content?: Record<string, unknown>;
+    trackId: string;
+  }) => void;
+  removeClip: (clipId: string, trackId?: string) => void;
+  moveClip: (clipId: string, newStartTime: TimePosition, trackId: string) => void;
+  splitClip: (clipId: string, splitTime: TimePosition, trackId: string) => void;
+  trimClip: (
+    clipId: string,
+    options: {
+      startTrim?: TimePosition;
+      endTrim?: TimePosition;
+    },
+    trackId: string
+  ) => void;
+  updateClip: (
+    clipId: string,
+    updates: Partial<Clip> & {
+      transform?: Partial<{
+        scaleX: number;
+        scaleY: number;
+        rotation: number;
+        translateX: number;
+        translateY: number;
+        opacity: number;
+      }>;
+    },
+    trackId: string
+  ) => void;
+
+  // Selection actions
+  selectTrack: (trackId: string | null) => void;
+  selectClip: (clipId: string | null, trackId?: string) => void;
+
+  // Undo/redo actions
+  undo: () => void;
+  redo: () => void;
+
+  // Utility actions
+  saveProject: () => Timeline | null;
+  loadProject: (project: Timeline) => void;
+  resetProject: () => void;
 }
 
 function generateId(): string {
@@ -208,18 +288,20 @@ const timelineStore = create<TimelineState>()(
         content?: Record<string, unknown>;
         trackId: string;
       }) => {
-        const { tracks, clips, timeline, selectedTrackId } = get();
+        const { tracks, clips, selectedTrackId } = get();
         const { trackId } = clipOptions;
+        const track = tracks.find((t) => t.id === trackId);
+        if (!track) return;
         const newClip = createClip(clipOptions);
         const updatedTracks = updateTrack(tracks, trackId, {
-          clips: addClip(tracks[0].clips || [], newClip),
+          clips: addClip(track.clips, newClip),
         });
         const clipMap = getClipMapFromTracks(updatedTracks);
         set({ tracks: updatedTracks, clips: clipMap, selectedTrackId });
       },
 
       removeClip: (clipId: string, trackId?: string) => {
-        const { tracks, clips, selectedClipId } = get();
+        const { tracks, clips, selectedClipId, selectedTrackId } = get();
         if (selectedClipId === clipId && selectedTrackId === trackId) {
           set({ selectedClipId: null });
         }
@@ -307,7 +389,7 @@ const timelineStore = create<TimelineState>()(
         const previousState = undoStack[undoStack.length - 1];
         const updatedRedoStack = [...redoStack, get()];
         const updatedUndoStack = undoStack.slice(0, -1);
-        set({ undoStack: updatedUndoStack, redoStack: updatedRedoStack, ...previousState });
+        set({ ...previousState, undoStack: updatedUndoStack, redoStack: updatedRedoStack });
       },
 
       redo: () => {
@@ -316,7 +398,7 @@ const timelineStore = create<TimelineState>()(
         const nextState = redoStack[redoStack.length - 1];
         const updatedUndoStack = [...undoStack, get()];
         const updatedRedoStack = redoStack.slice(0, -1);
-        set({ undoStack: updatedUndoStack, redoStack: updatedRedoStack, ...nextState });
+        set({ ...nextState, undoStack: updatedUndoStack, redoStack: updatedRedoStack });
       },
 
       // Utility actions
@@ -459,3 +541,10 @@ export function parseSerializedProject(serialized: string): Timeline | null {
     return null;
   }
 }
+
+export {
+  serializeProject,
+  deserializeProject,
+  saveProjectToFile,
+  loadProjectFromFile,
+} from "./project";

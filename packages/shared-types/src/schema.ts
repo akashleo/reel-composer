@@ -56,7 +56,7 @@ export const AssetSchema = z.object({
   duration: DurationSchema.optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**
@@ -70,8 +70,8 @@ export const ClipSchema = z.object({
   duration: DurationSchema,
   offset: TimePositionSchema,
   transform: TransformSchema,
-  content: z.record(z.unknown()).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  content: z.record(z.string(), z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**
@@ -86,7 +86,7 @@ export const TrackSchema = z.object({
   locked: z.boolean(),
   clips: z.array(ClipSchema),
   volume: z.number().min(0).max(1),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**
@@ -103,7 +103,7 @@ export const TimelineSchema = z.object({
   assets: z.array(AssetSchema),
   createdAt: z.number(),
   updatedAt: z.number(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 /**
@@ -128,5 +128,5 @@ export const ProjectSchema = z.object({
   settings: ProjectSettingsSchema,
   createdAt: z.number(),
   updatedAt: z.number(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });

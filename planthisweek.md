@@ -24,8 +24,8 @@ Engine tests
 
 Day 5:
 
-Project schema
-JSON save/load
+Project schema ✅
+JSON save/load ✅
 
 Only after that would I create:
 
