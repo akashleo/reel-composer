@@ -34,3 +34,6 @@ apps/desktop
 with Electron + React.
 
 By then, your UI
+
+Day 5:
+UI of timeline.
