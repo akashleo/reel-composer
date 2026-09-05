@@ -11,7 +11,7 @@
     "desktop": "pnpm --filter @reel-composer/desktop dev",
     "desktop:build": "pnpm --filter @reel-composer/desktop build",
     "desktop:type-check": "pnpm --filter @reel-composer/desktop type-check",
-    "pretest": "pnpm --filter @reel-composer/shared-types build",
+    "pretest": "pnpm --filter @reel-composer/shared-types build && pnpm --filter @reel-composer/timeline-engine build && pnpm --filter @reel-composer/state build",
     "pretype-check": "pnpm --filter @reel-composer/shared-types build && pnpm --filter @reel-composer/timeline-engine build",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",

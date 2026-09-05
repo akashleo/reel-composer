@@ -60,6 +60,9 @@ importers:
       vite:
         specifier: ^5.4.6
         version: 5.4.21(@types/node@26.0.0)
+      vitest:
+        specifier: ^1.0.0
+        version: 1.6.1(@types/node@26.0.0)(@vitest/ui@1.6.1)
 
   packages/playground:
     dependencies:

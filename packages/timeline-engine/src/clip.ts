@@ -253,6 +253,56 @@ function sortClipsByStartTime(clips: Clip[]): Clip[] {
 }
 
 /**
+ * Reorders clips sequentially by index, maintaining back-to-back arrangement
+ * @pure Returns new clips array reordered with recalculated startTimes
+ */
+export function reorderClipsSequentially(
+  clips: Clip[],
+  clipId: string,
+  newIndex: number
+): Clip[] {
+  const clipToMove = clips.find((c) => c.id === clipId);
+  if (!clipToMove) {
+    throw new Error(`Clip ${clipId} not found`);
+  }
+
+  if (newIndex < 0 || newIndex >= clips.length) {
+    throw new Error(
+      `Invalid clip index ${newIndex}. Must be between 0 and ${clips.length - 1}`
+    );
+  }
+
+  // Remove clip from its current position
+  const filtered = clips.filter((c) => c.id !== clipId);
+
+  // Insert at new position
+  const reordered = [
+    ...filtered.slice(0, newIndex),
+    clipToMove,
+    ...filtered.slice(newIndex),
+  ];
+
+  // Recalculate startTimes so clips are back-to-back
+  let currentStartTime = createTimePosition(0);
+  const resequenced = reordered.map((clip) => {
+    const updated = { ...clip, startTime: currentStartTime };
+    currentStartTime = createTimePosition(currentStartTime + clip.duration);
+    return updated;
+  });
+
+  return resequenced;
+}
+
+/**
+ * Calculates the total duration of all clips
+ * @pure
+ */
+export function getTotalDuration(clips: Clip[]): Duration {
+  const total = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  return createDuration(total);
+}
+
+/**
  * Generate a unique ID
  */
 function generateId(): string {

@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol } from "electron";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { basename, dirname, join } from "node:path";
 import {
   loadProjectFromFile,
-  serializeProject,
   saveProjectToFile,
 } from "@reel-composer/state/project";
 import {
@@ -11,9 +11,45 @@ import {
   ProjectFilePayload,
   ProjectFileResult,
   ExportResult,
+  ExportTimelineRequest,
+  ExportTimelineResult,
+  ExportProgressEvent,
+  MediaImportResult,
+  ProbeMediaResult,
 } from "../shared/ipc";
+import {
+  probeMedia,
+  exportTimeline,
+  cancelExport,
+  type ExportProgressCallback,
+} from "./ffmpeg";
 
 let mainWindow: BrowserWindow | null = null;
+
+function sendExportProgress(progress: ExportProgressEvent): void {
+  mainWindow?.webContents.send(IPCChannels.EXPORT_PROGRESS, progress);
+}
+
+// Register a custom protocol for serving local media files to the renderer
+// without disabling Electron security or exposing raw filesystem access.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "reelmedia",
+    privileges: {
+      secure: true,
+      corsEnabled: true,
+      supportFetchAPI: true,
+    },
+  },
+]);
+
+function registerMediaProtocol(): void {
+  protocol.handle("reelmedia", (request) => {
+    const url = new URL(request.url);
+    const filePath = decodeURIComponent(url.searchParams.get("path") ?? "");
+    return net.fetch(pathToFileURL(filePath).toString());
+  });
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -117,57 +153,110 @@ async function handleSaveProject(
 
 async function handleExportProject(
   _event: Electron.IpcMainInvokeEvent,
-  payload: ProjectFilePayload
+  _payload: ProjectFilePayload
 ): Promise<ExportResult> {
   const focusedWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
 
   const { canceled, filePath } = await dialog.showSaveDialog(focusedWindow!, {
-    title: "Export Timeline Snapshot",
-    defaultPath: "timeline-export.json",
-    filters: [{ name: "JSON", extensions: ["json"] }],
+    title: "Export Video",
+    defaultPath: "output.mp4",
+    filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
   });
 
   if (canceled || !filePath) {
     return { canceled: true };
   }
 
-  try {
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, serializeProject({
-      id: payload.timeline.id,
-      name: payload.timeline.name,
-      timeline: payload.timeline,
-      settings: {
-        fps: payload.timeline.frameRate,
-        width: payload.timeline.width,
-        height: payload.timeline.height,
-        audioChannels: 2,
-        audioSampleRate: 48000,
+  return {
+    canceled: false,
+    outputPath: filePath,
+  };
+}
+
+async function handleSelectMediaFiles(): Promise<MediaImportResult> {
+  const focusedWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+
+  const { canceled, filePaths } = await dialog.showOpenDialog(focusedWindow!, {
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      {
+        name: "Video Files",
+        extensions: ["mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "m4v", "ts"],
       },
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }), "utf-8");
+      {
+        name: "All Files",
+        extensions: ["*"],
+      },
+    ],
+  });
+
+  if (canceled || filePaths.length === 0) {
+    return { canceled: true };
+  }
+
+  try {
+    const files = filePaths.map((filePath) => ({
+      path: filePath,
+      name: basename(filePath),
+    }));
 
     return {
       canceled: false,
-      outputPath: filePath,
+      files,
     };
   } catch (error) {
     return {
       canceled: false,
-      outputPath: filePath,
-      error: error instanceof Error ? error.message : "Failed to export project",
+      error: error instanceof Error ? error.message : "Failed to select media files",
     };
   }
 }
 
+async function handleProbeMedia(
+  _event: Electron.IpcMainInvokeEvent,
+  filePath: string
+): Promise<ProbeMediaResult> {
+  return probeMedia(filePath);
+}
+
+async function handleExportTimeline(
+  _event: Electron.IpcMainInvokeEvent,
+  request: ExportTimelineRequest
+): Promise<ExportTimelineResult> {
+  const onProgress: ExportProgressCallback = (progress) => {
+    sendExportProgress({
+      percent: progress.percent,
+      currentTimeMs: progress.currentTimeMs,
+    });
+  };
+
+  try {
+    return await exportTimeline(request, onProgress);
+  } catch (error) {
+    return {
+      success: false,
+      status: "failed",
+      error: error instanceof Error ? error.message : "Export failed",
+    };
+  }
+}
+
+async function handleCancelExport(): Promise<void> {
+  cancelExport();
+}
+
 app.whenReady().then(() => {
+  registerMediaProtocol();
   createWindow();
 
   ipcMain.handle(IPCChannels.NEW_PROJECT, async () => {});
   ipcMain.handle(IPCChannels.OPEN_PROJECT, handleOpenProject);
   ipcMain.handle(IPCChannels.SAVE_PROJECT, handleSaveProject);
   ipcMain.handle(IPCChannels.EXPORT_PROJECT, handleExportProject);
+  ipcMain.handle(IPCChannels.EXPORT_TIMELINE, handleExportTimeline);
+  ipcMain.handle(IPCChannels.CANCEL_EXPORT, handleCancelExport);
+  ipcMain.handle(IPCChannels.MEDIA_IMPORT, handleSelectMediaFiles);
+  ipcMain.handle(IPCChannels.PROBE_MEDIA, handleProbeMedia);
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

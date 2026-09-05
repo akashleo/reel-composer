@@ -10,7 +10,8 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "pretype-check": "pnpm --filter @reel-composer/shared-types build && pnpm --filter @reel-composer/timeline-engine build && pnpm --filter @reel-composer/state build",
-    "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+    "type-check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest"
   },
   "dependencies": {
     "@reel-composer/shared-types": "workspace:*",
@@ -26,6 +27,7 @@
     "electron": "^31.0.2",
     "electron-vite": "^2.3.0",
     "typescript": "^5.4.5",
-    "vite": "^5.4.6"
+    "vite": "^5.4.6",
+    "vitest": "^1.0.0"
   }
 }

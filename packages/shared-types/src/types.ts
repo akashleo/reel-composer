@@ -37,6 +37,24 @@ export interface Transform {
 }
 
 /**
+ * Probe metadata derived from FFprobe for video/audio assets.
+ * Kept on the Asset so export services can make compatibility decisions.
+ */
+export interface AssetProbeMetadata {
+  duration: number;
+  width: number;
+  height: number;
+  frameRate: number;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  pixelFormat?: string | null;
+  sampleRate?: number | null;
+  channelLayout?: string | null;
+}
+
+/**
  * Asset reference used in clips
  */
 export interface Asset {
@@ -50,6 +68,10 @@ export interface Asset {
   width?: number;
   /** Height in pixels for image/video assets */
   height?: number;
+  /** Frame rate for video assets */
+  frameRate?: number;
+  /** FFprobe-derived metadata used by export services */
+  probe?: AssetProbeMetadata;
   /** Metadata for extensibility */
   metadata?: Record<string, unknown>;
 }

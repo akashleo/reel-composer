@@ -46,6 +46,23 @@ export const TransformSchema = z.object({
 });
 
 /**
+ * Zod schema for AssetProbeMetadata
+ */
+export const AssetProbeMetadataSchema = z.object({
+  duration: z.number().nonnegative(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  frameRate: z.number().positive(),
+  videoCodec: z.string().nullable(),
+  audioCodec: z.string().nullable(),
+  hasVideo: z.boolean(),
+  hasAudio: z.boolean(),
+  pixelFormat: z.string().nullable().optional(),
+  sampleRate: z.number().int().positive().nullable().optional(),
+  channelLayout: z.string().nullable().optional(),
+});
+
+/**
  * Zod schema for Asset
  */
 export const AssetSchema = z.object({
@@ -56,6 +73,8 @@ export const AssetSchema = z.object({
   duration: DurationSchema.optional(),
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
+  frameRate: z.number().positive().optional(),
+  probe: AssetProbeMetadataSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 

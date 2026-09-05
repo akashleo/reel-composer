@@ -8,6 +8,7 @@ import {
   Timeline,
   Track,
   Clip,
+  Asset,
   TimePosition,
   Duration,
   createTimePosition,
@@ -21,153 +22,138 @@ import {
   // Track operations
   createTrack,
   addTrack,
-  removeTrack,
-  moveTrack,
   updateTrack,
-  toggleTrackVisibility,
-  toggleTrackLock,
-  setTrackVolume,
   // Clip operations
   createClip,
   addClip,
   removeClip,
-  moveClip,
-  splitClip,
-  trimClip,
-  updateClip,
-  detectOverlaps,
+  reorderClipsSequentially,
+  getTotalDuration,
 } from "@reel-composer/timeline-engine";
 
-interface TimelineState {
+export type ExportStatus = "idle" | "exporting" | "completed" | "failed" | "cancelled";
+
+interface EditorState {
   timeline: Timeline | null;
-  tracks: Track[];
-  clips: Record<string, Clip[]>;
+  currentTime: TimePosition;
+  isPlaying: boolean;
   selectedTrackId: string | null;
   selectedClipId: string | null;
-  undoStack: TimelineState[];
-  redoStack: TimelineState[];
+  undoStack: EditorStateSnapshot[];
+  redoStack: EditorStateSnapshot[];
+  exportStatus: ExportStatus;
+  exportProgress: number;
+  exportOutputPath: string | null;
+  exportError: string | null;
+}
 
-  // Timeline actions
+interface EditorStateSnapshot {
+  timeline: Timeline | null;
+  currentTime: TimePosition;
+  isPlaying: boolean;
+  selectedTrackId: string | null;
+  selectedClipId: string | null;
+}
+
+interface TimelineState extends EditorState {
+  // Project / timeline actions
   createProject: (name: string) => void;
-  setTimeline: (updates: Partial<Timeline>) => void;
-  updateTimelineProperty: <K extends keyof Timeline>(
-    key: K,
-    value: Timeline[K]
-  ) => void;
-  extendTimeline: (newDuration: Duration) => void;
+  loadProject: (timeline: Timeline) => void;
+  saveProject: () => Timeline | null;
+  resetProject: () => void;
 
-  // Track actions
-  createTrack: (trackOptions: {
-    type: "video" | "audio" | "overlay" | "text";
-    name?: string;
-    index: number;
-    volume?: number;
-  }) => void;
-  removeTrack: (trackId: string) => void;
-  moveTrack: (trackId: string, newIndex: number) => void;
-  updateTrack: (trackId: string, updates: Partial<Track>) => void;
-  toggleTrackVisibility: (trackId: string) => void;
-  toggleTrackLock: (trackId: string) => void;
-  setTrackVolume: (trackId: string, volume: number) => void;
+  // Asset actions
+  addAsset: (asset: Asset) => void;
+  removeAsset: (assetId: string) => void;
 
   // Clip actions
-  createClip: (clipOptions: {
-    type: "video" | "image" | "audio" | "text" | "graphic";
-    assetId: string;
-    startTime: TimePosition;
-    duration: Duration;
-    offset?: TimePosition;
-    transform?: Partial<{
-      scaleX: number;
-      scaleY: number;
-      rotation: number;
-      translateX: number;
-      translateY: number;
-      opacity: number;
-    }>;
-    content?: Record<string, unknown>;
-    trackId: string;
-  }) => void;
-  removeClip: (clipId: string, trackId?: string) => void;
-  moveClip: (clipId: string, newStartTime: TimePosition, trackId: string) => void;
-  splitClip: (clipId: string, splitTime: TimePosition, trackId: string) => void;
-  trimClip: (
-    clipId: string,
-    options: {
-      startTrim?: TimePosition;
-      endTrim?: TimePosition;
-    },
-    trackId: string
-  ) => void;
-  updateClip: (
-    clipId: string,
-    updates: Partial<Clip> & {
-      transform?: Partial<{
-        scaleX: number;
-        scaleY: number;
-        rotation: number;
-        translateX: number;
-        translateY: number;
-        opacity: number;
-      }>;
-    },
-    trackId: string
-  ) => void;
+  addClip: (assetId: string) => void;
+  removeClip: (clipId: string) => void;
+  reorderClip: (clipId: string, newIndex: number) => void;
 
   // Selection actions
   selectTrack: (trackId: string | null) => void;
   selectClip: (clipId: string | null, trackId?: string) => void;
 
+  // Playback actions
+  setCurrentTime: (time: TimePosition) => void;
+  play: () => void;
+  pause: () => void;
+
   // Undo/redo actions
   undo: () => void;
   redo: () => void;
 
-  // Utility actions
-  saveProject: () => Timeline | null;
-  loadProject: (project: Timeline) => void;
-  resetProject: () => void;
+  // Export state actions
+  startExport: () => void;
+  updateExportProgress: (progress: number) => void;
+  completeExport: (outputPath: string) => void;
+  failExport: (error: string) => void;
+  cancelExport: () => void;
+  resetExport: () => void;
 }
 
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-}
+const DEFAULT_CLIP_DURATION_MS = 5000;
 
-function createEmptyTimeline(name: string = "Untitled Project"): Timeline {
-  return createTimeline({
+function createEmptyTimeline(name: string): Timeline {
+  const timeline = createTimeline({
     name,
     duration: createDuration(0),
     frameRate: 30,
     width: 1920,
     height: 1080,
   });
+  const videoTrack = createTrack({ type: "video", name: "Video", index: 0 });
+  return updateTimeline(timeline, { tracks: addTrack(timeline.tracks, videoTrack) });
 }
 
-function addTimelineToState(state: TimelineState) {
-  const newTimeline = createEmptyTimeline();
+function findClipTrack(timeline: Timeline, clipId: string): Track | null {
+  return timeline.tracks.find((track) => track.clips.some((clip) => clip.id === clipId)) ?? null;
+}
+
+function updateTrackClips(timeline: Timeline, trackId: string, clips: Clip[]): Timeline {
+  const track = timeline.tracks.find((t) => t.id === trackId);
+  if (!track) return timeline;
+  const updatedTracks = timeline.tracks.map((t) =>
+    t.id === trackId ? { ...t, clips } : t
+  );
+  return updateTimeline(timeline, { tracks: updatedTracks });
+}
+
+function updateTimelineDuration(timeline: Timeline): Timeline {
+  const totalDuration = timeline.tracks.reduce((maxDuration, track) => {
+    const trackDuration = getTotalDuration(track.clips);
+    return trackDuration > maxDuration ? trackDuration : maxDuration;
+  }, createDuration(0));
+  return extendTimelineDuration(timeline, totalDuration);
+}
+
+function takeSnapshot(state: TimelineState): EditorStateSnapshot {
   return {
-    ...state,
-    timeline: newTimeline,
-    tracks: [],
-    clips: {},
-    selectedTrackId: null,
-    selectedClipId: null,
+    timeline: state.timeline,
+    currentTime: state.currentTime,
+    isPlaying: state.isPlaying,
+    selectedTrackId: state.selectedTrackId,
+    selectedClipId: state.selectedClipId,
   };
 }
 
-const getClipMapFromTracks = (tracks: Track[]): Record<string, Clip[]> => {
-  const clipMap: Record<string, Clip[]> = {};
-  tracks.forEach((track) => {
-    clipMap[track.id] = track.clips;
-  });
-  return clipMap;
+const INITIAL_EXPORT_STATE = {
+  exportStatus: "idle" as ExportStatus,
+  exportProgress: 0,
+  exportOutputPath: null as string | null,
+  exportError: null as string | null,
 };
 
-const getTracksFromClipMap = (clipMap: Record<string, Clip[]>, tracks: Track[]): Track[] => {
-  return tracks.map((track) => ({
-    ...track,
-    clips: clipMap[track.id] || [],
-  }));
-};
+function restoreSnapshot(snapshot: EditorStateSnapshot): Partial<TimelineState> {
+  return {
+    timeline: snapshot.timeline,
+    currentTime: snapshot.currentTime,
+    isPlaying: snapshot.isPlaying,
+    selectedTrackId: snapshot.selectedTrackId,
+    selectedClipId: snapshot.selectedClipId,
+  };
+}
 
 const noopStorage: StateStorage = {
   getItem: () => null,
@@ -180,271 +166,250 @@ const resolveStorage = (): StateStorage => {
   return maybeGlobal.localStorage ?? noopStorage;
 };
 
+function boundTime(time: TimePosition, duration: Duration): TimePosition {
+  if (time < 0) return createTimePosition(0);
+  if (time > duration) return createTimePosition(duration);
+  return time;
+}
+
 const timelineStore = create<TimelineState>()(
   persist(
     (set, get) => ({
       timeline: null,
-      tracks: [],
-      clips: {},
+      currentTime: createTimePosition(0),
+      isPlaying: false,
       selectedTrackId: null,
       selectedClipId: null,
       undoStack: [],
       redoStack: [],
+      ...INITIAL_EXPORT_STATE,
 
-      // Timeline actions
       createProject: (name: string) => {
-        const emptyTimeline = createEmptyTimeline(name);
-        set({ timeline: emptyTimeline, tracks: [], clips: {}, selectedTrackId: null, selectedClipId: null });
-      },
-
-      setTimeline: (updates: Partial<Timeline>) => {
-        const { timeline } = get();
-        if (!timeline) return;
-        const updatedTimeline = updateTimeline(timeline, updates as Partial<Timeline>);
-        set({ timeline: updatedTimeline });
-      },
-
-      updateTimelineProperty: <K extends keyof Timeline>(
-        key: K,
-        value: Timeline[K]
-      ) => {
-        const { timeline } = get();
-        if (!timeline) return;
-        const updates: Partial<Timeline> = { [key]: value };
-        const updatedTimeline = updateTimeline(timeline, updates);
-        set({ timeline: updatedTimeline });
-      },
-
-      extendTimeline: (newDuration: Duration) => {
-        const { timeline } = get();
-        if (!timeline) return;
-        const updatedTimeline = extendTimelineDuration(timeline, newDuration);
-        set({ timeline: updatedTimeline });
-      },
-
-      // Track actions
-      createTrack: (trackOptions: {
-        type: "video" | "audio" | "overlay" | "text";
-        name?: string;
-        index: number;
-        volume?: number;
-      }) => {
-        const { tracks } = get();
-        const newTrack = createTrack(trackOptions);
-        const updatedTracks = addTrack(tracks, newTrack);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      removeTrack: (trackId: string) => {
-        const { tracks, clips, selectedTrackId } = get();
-        if (selectedTrackId === trackId) {
-          set({ selectedTrackId: null, selectedClipId: null });
-        }
-        const updatedTracks = removeTrack(tracks, trackId);
-        const updatedClips = { ...clips };
-        delete updatedClips[trackId];
-        set({ tracks: updatedTracks, clips: updatedClips });
-      },
-
-      moveTrack: (trackId: string, newIndex: number) => {
-        const { tracks } = get();
-        const updatedTracks = moveTrack(tracks, trackId, newIndex);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      updateTrack: (
-        trackId: string,
-        updates: Partial<Track>
-      ) => {
-        const { tracks } = get();
-        const updatedTracks = updateTrack(tracks, trackId, updates);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      toggleTrackVisibility: (trackId: string) => {
-        const { tracks } = get();
-        const updatedTracks = toggleTrackVisibility(tracks, trackId);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      toggleTrackLock: (trackId: string) => {
-        const { tracks } = get();
-        const updatedTracks = toggleTrackLock(tracks, trackId);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      setTrackVolume: (trackId: string, volume: number) => {
-        const { tracks } = get();
-        const updatedTracks = setTrackVolume(tracks, trackId, volume);
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      // Clip actions
-      createClip: (clipOptions: {
-        type: "video" | "image" | "audio" | "text" | "graphic";
-        assetId: string;
-        startTime: TimePosition;
-        duration: Duration;
-        offset?: TimePosition;
-        transform?: Partial<{
-          scaleX: number;
-          scaleY: number;
-          rotation: number;
-          translateX: number;
-          translateY: number;
-          opacity: number;
-        }>;
-        content?: Record<string, unknown>;
-        trackId: string;
-      }) => {
-        const { tracks, clips, selectedTrackId } = get();
-        const { trackId } = clipOptions;
-        const track = tracks.find((t) => t.id === trackId);
-        if (!track) return;
-        const newClip = createClip(clipOptions);
-        const updatedTracks = updateTrack(tracks, trackId, {
-          clips: addClip(track.clips, newClip),
-        });
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap, selectedTrackId });
-      },
-
-      removeClip: (clipId: string, trackId?: string) => {
-        const { tracks, clips, selectedClipId, selectedTrackId } = get();
-        if (selectedClipId === clipId && selectedTrackId === trackId) {
-          set({ selectedClipId: null });
-        }
-        let updatedTracks: Track[];
-        if (trackId) {
-          updatedTracks = updateTrack(tracks, trackId, {
-            clips: removeClip(tracks.find((t) => t.id === trackId)!.clips, clipId),
-          });
-        } else {
-          updatedTracks = tracks.map((track) => ({
-            ...track,
-            clips: removeClip(track.clips, clipId),
-          }));
-        }
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      moveClip: (clipId: string, newStartTime: TimePosition, trackId: string) => {
-        const { tracks } = get();
-        const track = tracks.find((t) => t.id === trackId);
-        if (!track) return;
-        const updatedClips = moveClip(track.clips, clipId, newStartTime);
-        const updatedTracks = updateTrack(tracks, trackId, { clips: updatedClips });
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      splitClip: (clipId: string, splitTime: TimePosition, trackId: string) => {
-        const { tracks } = get();
-        const track = tracks.find((t) => t.id === trackId);
-        if (!track) return;
-        const updatedClips = splitClip(track.clips, clipId, splitTime);
-        const updatedTracks = updateTrack(tracks, trackId, { clips: updatedClips });
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      trimClip: (
-        clipId: string,
-        options: {
-          startTrim?: TimePosition;
-          endTrim?: TimePosition;
-        },
-        trackId: string
-      ) => {
-        const { tracks } = get();
-        const track = tracks.find((t) => t.id === trackId);
-        if (!track) return;
-        const updatedClips = trimClip(track.clips, clipId, options);
-        const updatedTracks = updateTrack(tracks, trackId, { clips: updatedClips });
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      updateClip: (
-        clipId: string,
-        updates: Partial<Clip> & { transform?: Partial<{
-          scaleX: number;
-          scaleY: number;
-          rotation: number;
-          translateX: number;
-          translateY: number;
-          opacity: number;
-        }> },
-        trackId: string
-      ) => {
-        const { tracks } = get();
-        const track = tracks.find((t) => t.id === trackId);
-        if (!track) return;
-        const updatedClips = updateClip(track.clips, clipId, updates as any);
-        const updatedTracks = updateTrack(tracks, trackId, { clips: updatedClips });
-        const clipMap = getClipMapFromTracks(updatedTracks);
-        set({ tracks: updatedTracks, clips: clipMap });
-      },
-
-      // Selection actions
-      selectTrack: (trackId: string | null) => set({ selectedTrackId: trackId, selectedClipId: null }),
-      selectClip: (clipId: string | null, trackId?: string) => set({ selectedClipId: clipId, selectedTrackId: trackId ?? null }),
-
-      // Undo/redo actions
-      undo: () => {
-        const { undoStack, redoStack } = get();
-        if (undoStack.length === 0) return;
-        const previousState = undoStack[undoStack.length - 1];
-        const updatedRedoStack = [...redoStack, get()];
-        const updatedUndoStack = undoStack.slice(0, -1);
-        set({ ...previousState, undoStack: updatedUndoStack, redoStack: updatedRedoStack });
-      },
-
-      redo: () => {
-        const { redoStack, undoStack } = get();
-        if (redoStack.length === 0) return;
-        const nextState = redoStack[redoStack.length - 1];
-        const updatedUndoStack = [...undoStack, get()];
-        const updatedRedoStack = redoStack.slice(0, -1);
-        set({ ...nextState, undoStack: updatedUndoStack, redoStack: updatedRedoStack });
-      },
-
-      // Utility actions
-      saveProject: () => {
-        const { timeline } = get();
-        return timeline;
-      },
-
-      loadProject: (project: Timeline) => {
-        const { timeline, tracks, clips, selectedTrackId, selectedClipId } = get();
-        const clipMap = getClipMapFromTracks(project.tracks);
-        const updatedUndoStack = [...get().undoStack, get()];
+        const timeline = createEmptyTimeline(name);
         set({
-          timeline: project,
-          tracks: project.tracks,
-          clips: clipMap,
-          selectedTrackId: null,
+          timeline,
+          currentTime: createTimePosition(0),
+          isPlaying: false,
+          selectedTrackId: timeline.tracks[0]?.id ?? null,
           selectedClipId: null,
-          undoStack: updatedUndoStack,
+          undoStack: [],
+          redoStack: [],
         });
+      },
+
+      loadProject: (timeline: Timeline) => {
+        set((state) => ({
+          timeline,
+          currentTime: createTimePosition(0),
+          isPlaying: false,
+          selectedTrackId: timeline.tracks[0]?.id ?? null,
+          selectedClipId: null,
+          undoStack: [...state.undoStack, takeSnapshot(state)],
+          redoStack: [],
+          ...INITIAL_EXPORT_STATE,
+        }));
+      },
+
+      saveProject: () => {
+        return get().timeline;
       },
 
       resetProject: () => {
+        set({
+          timeline: null,
+          currentTime: createTimePosition(0),
+          isPlaying: false,
+          selectedTrackId: null,
+          selectedClipId: null,
+          undoStack: [],
+          redoStack: [],
+          ...INITIAL_EXPORT_STATE,
+        });
+      },
+
+      addAsset: (asset: Asset) => {
         const { timeline } = get();
         if (!timeline) return;
-        set({ timeline, tracks: [], clips: {}, selectedTrackId: null, selectedClipId: null, undoStack: [], redoStack: [] });
+        const updatedAssets = [...timeline.assets, asset];
+        set({ timeline: updateTimeline(timeline, { assets: updatedAssets }) });
+      },
+
+      removeAsset: (assetId: string) => {
+        const { timeline } = get();
+        if (!timeline) return;
+        const updatedAssets = timeline.assets.filter((asset) => asset.id !== assetId);
+        set({ timeline: updateTimeline(timeline, { assets: updatedAssets }) });
+      },
+
+      addClip: (assetId: string) => {
+        const { timeline } = get();
+        if (!timeline) return;
+
+        const asset = timeline.assets.find((a) => a.id === assetId);
+        if (!asset) return;
+
+        const videoTrack = timeline.tracks.find((track) => track.type === "video");
+        if (!videoTrack) return;
+
+        const startTime = createTimePosition(getTotalDuration(videoTrack.clips));
+        const duration = asset.duration ?? createDuration(DEFAULT_CLIP_DURATION_MS);
+        const clipType = asset.type === "audio" ? "audio" : asset.type === "image" ? "image" : "video";
+        const newClip = createClip({
+          type: clipType,
+          assetId: asset.id,
+          startTime,
+          duration,
+        });
+
+        const updatedClips = addClip(videoTrack.clips, newClip);
+        const timelineWithClip = updateTrackClips(timeline, videoTrack.id, updatedClips);
+        const timelineWithDuration = updateTimelineDuration(timelineWithClip);
+
+        set({
+          timeline: timelineWithDuration,
+          selectedTrackId: videoTrack.id,
+          selectedClipId: newClip.id,
+        });
+      },
+
+      removeClip: (clipId: string) => {
+        const { timeline, selectedClipId } = get();
+        if (!timeline) return;
+
+        const track = findClipTrack(timeline, clipId);
+        if (!track) return;
+
+        const updatedClips = removeClip(track.clips, clipId);
+        const resequencedClips = updatedClips.length > 0
+          ? reorderClipsSequentially(updatedClips, updatedClips[0].id, 0)
+          : updatedClips;
+        const timelineWithoutClip = updateTrackClips(timeline, track.id, resequencedClips);
+        const timelineWithDuration = updateTimelineDuration(timelineWithoutClip);
+
+        set({
+          timeline: timelineWithDuration,
+          selectedClipId: selectedClipId === clipId ? null : selectedClipId,
+        });
+      },
+
+      reorderClip: (clipId: string, newIndex: number) => {
+        const { timeline } = get();
+        if (!timeline) return;
+
+        const track = findClipTrack(timeline, clipId);
+        if (!track) return;
+
+        const updatedClips = reorderClipsSequentially(track.clips, clipId, newIndex);
+        const timelineWithReorder = updateTrackClips(timeline, track.id, updatedClips);
+        const timelineWithDuration = updateTimelineDuration(timelineWithReorder);
+
+        set({ timeline: timelineWithDuration });
+      },
+
+      selectTrack: (trackId: string | null) => {
+        set({ selectedTrackId: trackId, selectedClipId: null });
+      },
+
+      selectClip: (clipId: string | null, trackId?: string) => {
+        set({ selectedClipId: clipId, selectedTrackId: trackId ?? null });
+      },
+
+      setCurrentTime: (time: TimePosition) => {
+        const { timeline } = get();
+        const bounded = timeline
+          ? boundTime(time, timeline.duration)
+          : createTimePosition(Math.max(0, time));
+        set({ currentTime: bounded });
+      },
+
+      play: () => {
+        set({ isPlaying: true });
+      },
+
+      pause: () => {
+        set({ isPlaying: false });
+      },
+
+      undo: () => {
+        set((state) => {
+          if (state.undoStack.length === 0) return state;
+          const previous = state.undoStack[state.undoStack.length - 1];
+          return {
+            ...restoreSnapshot(previous),
+            undoStack: state.undoStack.slice(0, -1),
+            redoStack: [...state.redoStack, takeSnapshot(state)],
+          };
+        });
+      },
+
+      redo: () => {
+        set((state) => {
+          if (state.redoStack.length === 0) return state;
+          const next = state.redoStack[state.redoStack.length - 1];
+          return {
+            ...restoreSnapshot(next),
+            undoStack: [...state.undoStack, takeSnapshot(state)],
+            redoStack: state.redoStack.slice(0, -1),
+          };
+        });
+      },
+
+      startExport: () => {
+        set({
+          exportStatus: "exporting",
+          exportProgress: 0,
+          exportOutputPath: null,
+          exportError: null,
+        });
+      },
+
+      updateExportProgress: (progress: number) => {
+        set({ exportProgress: progress });
+      },
+
+      completeExport: (outputPath: string) => {
+        set({
+          exportStatus: "completed",
+          exportProgress: 100,
+          exportOutputPath: outputPath,
+          exportError: null,
+        });
+      },
+
+      failExport: (error: string) => {
+        set({
+          exportStatus: "failed",
+          exportProgress: 0,
+          exportError: error,
+        });
+      },
+
+      cancelExport: () => {
+        set({
+          exportStatus: "cancelled",
+          exportProgress: 0,
+          exportError: null,
+        });
+      },
+
+      resetExport: () => {
+        set(INITIAL_EXPORT_STATE);
       },
     }),
     {
       name: "reel-composer-state",
       storage: createJSONStorage(resolveStorage),
+      partialize: (state) => ({
+        timeline: state.timeline,
+        currentTime: state.currentTime,
+        isPlaying: state.isPlaying,
+        selectedTrackId: state.selectedTrackId,
+        selectedClipId: state.selectedClipId,
+        exportStatus: state.exportStatus,
+        exportProgress: state.exportProgress,
+        exportOutputPath: state.exportOutputPath,
+        exportError: state.exportError,
+      }),
     }
   )
 );
@@ -454,52 +419,43 @@ export default timelineStore;
 export const useTimelineStore = () => {
   return timelineStore((state) => ({
     timeline: state.timeline,
-    tracks: state.tracks,
-    clips: state.clips,
+    currentTime: state.currentTime,
+    isPlaying: state.isPlaying,
     selectedTrackId: state.selectedTrackId,
     selectedClipId: state.selectedClipId,
     undoStack: state.undoStack,
     redoStack: state.redoStack,
+    exportStatus: state.exportStatus,
+    exportProgress: state.exportProgress,
+    exportOutputPath: state.exportOutputPath,
+    exportError: state.exportError,
   }));
 };
 
 export const useActions = () => {
   return timelineStore((state) => ({
-    // Timeline actions
     createProject: state.createProject,
-    setTimeline: state.setTimeline,
-    updateTimelineProperty: state.updateTimelineProperty,
-    extendTimeline: state.extendTimeline,
-
-    // Track actions
-    createTrack: state.createTrack,
-    removeTrack: state.removeTrack,
-    moveTrack: state.moveTrack,
-    updateTrack: state.updateTrack,
-    toggleTrackVisibility: state.toggleTrackVisibility,
-    toggleTrackLock: state.toggleTrackLock,
-    setTrackVolume: state.setTrackVolume,
-
-    // Clip actions
-    createClip: state.createClip,
+    loadProject: state.loadProject,
+    saveProject: state.saveProject,
+    resetProject: state.resetProject,
+    addAsset: state.addAsset,
+    removeAsset: state.removeAsset,
+    addClip: state.addClip,
     removeClip: state.removeClip,
-    moveClip: state.moveClip,
-    splitClip: state.splitClip,
-    trimClip: state.trimClip,
-    updateClip: state.updateClip,
-
-    // Selection actions
+    reorderClip: state.reorderClip,
     selectTrack: state.selectTrack,
     selectClip: state.selectClip,
-
-    // Undo/redo actions
+    setCurrentTime: state.setCurrentTime,
+    play: state.play,
+    pause: state.pause,
     undo: state.undo,
     redo: state.redo,
-
-    // Utility actions
-    saveProject: state.saveProject,
-    loadProject: state.loadProject,
-    resetProject: state.resetProject,
+    startExport: state.startExport,
+    updateExportProgress: state.updateExportProgress,
+    completeExport: state.completeExport,
+    failExport: state.failExport,
+    cancelExport: state.cancelExport,
+    resetExport: state.resetExport,
   }));
 };
 
@@ -507,27 +463,41 @@ export const useProject = () => {
   return timelineStore((state) => state.timeline);
 };
 
-export const useTracks = () => {
-  return timelineStore((state) => state.tracks);
+export const useAssets = () => {
+  return timelineStore((state) => state.timeline?.assets ?? []);
 };
 
-export const useClips = () => {
-  return timelineStore((state) => state.clips);
+export const useTracks = () => {
+  return timelineStore((state) => state.timeline?.tracks ?? []);
+};
+
+export const useClips = (trackId?: string) => {
+  return timelineStore((state) => {
+    if (!state.timeline) return [];
+    if (trackId) {
+      return state.timeline.tracks.find((track) => track.id === trackId)?.clips ?? [];
+    }
+    return state.timeline.tracks.flatMap((track) => track.clips);
+  });
 };
 
 export const useSelectedTrack = () => {
   return timelineStore((state) => {
-    if (!state.selectedTrackId) return null;
-    return state.tracks.find((track) => track.id === state.selectedTrackId) || null;
+    if (!state.timeline || !state.selectedTrackId) return null;
+    return state.timeline.tracks.find((track) => track.id === state.selectedTrackId) ?? null;
   });
+};
+
+export const useSelectedTrackId = () => {
+  return timelineStore((state) => state.selectedTrackId);
 };
 
 export const useSelectedClip = () => {
   return timelineStore((state) => {
-    if (!state.selectedClipId || !state.selectedTrackId) return null;
-    const track = state.tracks.find((track) => track.id === state.selectedTrackId);
+    if (!state.timeline || !state.selectedClipId || !state.selectedTrackId) return null;
+    const track = state.timeline.tracks.find((t) => t.id === state.selectedTrackId);
     if (!track) return null;
-    return track.clips.find((clip) => clip.id === state.selectedClipId) || null;
+    return track.clips.find((clip) => clip.id === state.selectedClipId) ?? null;
   });
 };
 
@@ -540,7 +510,24 @@ export const useCanRedo = () => {
 };
 
 export const useTimelineDuration = () => {
-  return timelineStore((state) => (state.timeline ? state.timeline.duration : 0));
+  return timelineStore((state) => state.timeline?.duration ?? createDuration(0));
+};
+
+export const useIsPlaying = () => {
+  return timelineStore((state) => state.isPlaying);
+};
+
+export const useCurrentTime = () => {
+  return timelineStore((state) => state.currentTime);
+};
+
+export const useExportState = () => {
+  return timelineStore((state) => ({
+    status: state.exportStatus,
+    progress: state.exportProgress,
+    outputPath: state.exportOutputPath,
+    error: state.exportError,
+  }));
 };
 
 export function getSerializedProject(timeline: Timeline | null): string {
